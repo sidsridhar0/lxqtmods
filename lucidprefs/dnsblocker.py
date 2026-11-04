@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,14 +37,15 @@ UUID_RE = re.compile(r"^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
 
 
 class BlockerError(Exception):
-    pass
+    def __init__(self, message, *, recovery_required=False):
+        super().__init__(message)
+        self.recovery_required = recovery_required
 
 
 def command(args, *, input_text=None, elevated=False):
     if elevated:
-        if not Path("/usr/bin/pkexec").is_file():
-            raise BlockerError("pkexec is not installed; system changes need authorization.")
-        args = ["/usr/bin/pkexec"] + args
+        if os.geteuid() != 0:
+            raise BlockerError("Privileged system changes must run in the authorized system worker.")
     try:
         result = subprocess.run(
             args, input=input_text, capture_output=True, text=True, timeout=120,
@@ -203,6 +205,32 @@ def restart_network_manager():
     command(["/usr/bin/systemctl", "restart", "NetworkManager.service"], elevated=True)
 
 
+def run_system_action(action):
+    try:
+        result = subprocess.run(
+            [
+                "/usr/bin/pkexec", sys.executable, str(Path(__file__).resolve()),
+                "--system", action, str(STATE_PATH),
+            ],
+            capture_output=True, text=True, timeout=300, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise BlockerError(f"Could not request administrator authorization: {exc}") from exc
+    try:
+        response = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        detail = result.stderr.strip()
+        if not detail:
+            detail = "Administrator authorization was cancelled or the system worker did not respond."
+        raise BlockerError(detail) from None
+    if result.returncode != 0 or response.get("error"):
+        raise BlockerError(
+            response.get("error") or result.stderr.strip() or "The privileged DNS operation failed.",
+            recovery_required=response.get("recoveryRequired") is True,
+        )
+    return response
+
+
 def set_profile(profile, *, restore):
     uuid = profile["uuid"]
     if not UUID_RE.fullmatch(uuid):
@@ -226,19 +254,15 @@ def set_profile(profile, *, restore):
     ], elevated=True)
 
 
-def enable():
-    if read_state() is not None:
-        raise BlockerError("The DNS blocker is already enabled or needs recovery; turn it off first.")
+def apply_enable():
+    state = read_state()
+    if state is None or state.get("phase") not in ("applying", "partial"):
+        raise BlockerError("No pending DNS-filter enable operation was found.")
     if not Path("/usr/bin/dnsmasq").is_file():
         raise BlockerError("YouTube blocking needs dnsmasq. Install it with 'sudo pacman -S dnsmasq', then try again.")
     owned_config(NM_CONFIG_PATH, NM_CONFIG)
     owned_config(DNSMASQ_CONFIG_PATH, DNSMASQ_CONFIG)
-    saved_profiles = profiles()
-    if not saved_profiles:
-        raise BlockerError("No saved Wi-Fi or wired NetworkManager connections were found.")
-
-    state = {"version": 2, "phase": "applying", "profiles": saved_profiles}
-    save_state(state)
+    saved_profiles = state["profiles"]
     changed = []
     wrote_nm_config = False
     wrote_dnsmasq_config = False
@@ -252,8 +276,6 @@ def enable():
             set_profile(profile, restore=False)
             changed.append(profile)
         restart_network_manager()
-        state["phase"] = "active"
-        save_state(state)
     except BlockerError as exc:
         rollback_errors = []
         for profile in reversed(changed):
@@ -278,10 +300,10 @@ def enable():
             except BlockerError as rollback_exc:
                 rollback_errors.append(str(rollback_exc))
         if rollback_errors:
-            state["phase"] = "partial"
-            save_state(state)
-            raise BlockerError(f"{exc} Rollback was incomplete: {'; '.join(rollback_errors)}") from exc
-        STATE_PATH.unlink(missing_ok=True)
+            raise BlockerError(
+                f"{exc} Rollback was incomplete: {'; '.join(rollback_errors)}",
+                recovery_required=True,
+            ) from exc
         raise
     return {
         "enabled": True,
@@ -290,7 +312,34 @@ def enable():
     }
 
 
-def disable():
+def enable():
+    if read_state() is not None:
+        raise BlockerError("The DNS blocker is already enabled or needs recovery; turn it off first.")
+    if not Path("/usr/bin/dnsmasq").is_file():
+        raise BlockerError("YouTube blocking needs dnsmasq. Install it with 'sudo pacman -S dnsmasq', then try again.")
+    owned_config(NM_CONFIG_PATH, NM_CONFIG)
+    owned_config(DNSMASQ_CONFIG_PATH, DNSMASQ_CONFIG)
+    saved_profiles = profiles()
+    if not saved_profiles:
+        raise BlockerError("No saved Wi-Fi or wired NetworkManager connections were found.")
+
+    state = {"version": 2, "phase": "applying", "profiles": saved_profiles}
+    save_state(state)
+    try:
+        result = run_system_action("enable")
+    except BlockerError as exc:
+        if exc.recovery_required:
+            state["phase"] = "partial"
+            save_state(state)
+        else:
+            STATE_PATH.unlink(missing_ok=True)
+        raise
+    state["phase"] = "active"
+    save_state(state)
+    return result
+
+
+def apply_disable():
     state = read_state()
     if state is None:
         raise BlockerError("No saved DNS backup was found; nothing can be restored.")
@@ -312,9 +361,10 @@ def disable():
         except BlockerError as exc:
             errors.append(str(exc))
     if errors:
-        state["phase"] = "partial"
-        save_state(state)
-        raise BlockerError("Some saved connections could not be restored: " + "; ".join(errors))
+        raise BlockerError(
+            "Some saved connections could not be restored: " + "; ".join(errors),
+            recovery_required=True,
+        )
 
     config_removed = []
     if state.get("version") == 2:
@@ -348,20 +398,25 @@ def disable():
                     restart_network_manager()
                 except BlockerError as rollback_exc:
                     rollback_errors.append(str(rollback_exc))
-            state["phase"] = "active" if not rollback_errors else "partial"
-            save_state(state)
             detail = f"Could not turn off DNS filtering: {exc}"
             if rollback_errors:
                 detail += " Recovery was incomplete: " + "; ".join(rollback_errors)
-            raise BlockerError(detail) from exc
+            raise BlockerError(detail, recovery_required=bool(rollback_errors)) from exc
 
     remove_legacy_hosts_block()
-    STATE_PATH.unlink(missing_ok=True)
     return {
         "enabled": False,
         "profiles": len(restored),
         "warning": "NetworkManager was restarted; if this connection did not recover, reconnect to your network.",
     }
+
+
+def disable():
+    if read_state() is None:
+        raise BlockerError("No saved DNS backup was found; nothing can be restored.")
+    result = run_system_action("disable")
+    STATE_PATH.unlink(missing_ok=True)
+    return result
 
 
 def remove_legacy_hosts_block():
@@ -406,6 +461,44 @@ def status():
 
 
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--system":
+        global STATE_PATH
+        try:
+            if os.geteuid() != 0:
+                raise BlockerError("The system DNS worker must run as root.")
+            if sys.argv[2] not in ("enable", "disable"):
+                raise BlockerError("Invalid system DNS operation.")
+            STATE_PATH = Path(sys.argv[3])
+            if not STATE_PATH.is_absolute() or STATE_PATH.is_symlink() or not STATE_PATH.is_file():
+                raise BlockerError("The saved DNS backup is missing or invalid.")
+            try:
+                caller_uid = int(os.environ["PKEXEC_UID"])
+                state_info = STATE_PATH.stat()
+                directory_info = STATE_PATH.parent.stat()
+            except (KeyError, ValueError, OSError) as exc:
+                raise BlockerError("Could not verify ownership of the saved DNS backup.") from exc
+            if (
+                caller_uid <= 0
+                or state_info.st_uid != caller_uid
+                or stat.S_IMODE(state_info.st_mode) & 0o077
+                or directory_info.st_uid != caller_uid
+                or stat.S_IMODE(directory_info.st_mode) & 0o022
+            ):
+                raise BlockerError("The saved DNS backup is not safely owned by the requesting user.")
+            result = apply_enable() if sys.argv[2] == "enable" else apply_disable()
+            code = 0
+        except BlockerError as exc:
+            result = {
+                "error": str(exc),
+                "recoveryRequired": exc.recovery_required,
+            }
+            code = 1
+        except OSError as exc:
+            result = {"error": f"System operation failed: {exc}"}
+            code = 1
+        print(json.dumps(result))
+        return code
+
     if len(sys.argv) != 2 or sys.argv[1] not in ("status", "enable", "disable"):
         result = {"error": "Expected one action: status, enable, or disable."}
         code = 2

@@ -79,10 +79,10 @@ Column {
 
         SettingRow {
             title: "Block YouTube and adult websites"
-            description: DnsBlocker.enabled ? "On for " + DnsBlocker.profiles + " saved Wi-Fi and wired connection(s). New connections need the filter reapplied. DNS-over-HTTPS and VPNs can bypass it." : "Uses AdGuard Family DNS for adult-content filtering and blocks YouTube domains on this machine. Applies to saved Wi-Fi and wired connections."
+            description: DnsBlocker.enabled ? "On for " + DnsBlocker.profiles + " saved Wi-Fi and wired connection(s). New connections need the filter reapplied. VPNs and DNS-over-HTTPS can bypass it." : "Uses AdGuard Family DNS for adult-content filtering and wildcard DNS rules to block YouTube and its video servers."
             warning: DnsBlocker.error || DnsBlocker.warning
             enabled: !DnsBlocker.busy && (DnsBlocker.enabled || (DnsBlocker.available && DnsBlocker.profiles > 0))
-            disabledReason: !DnsBlocker.loaded ? "Checking DNS filtering support." : (!DnsBlocker.enabled && !DnsBlocker.available ? "NetworkManager and pkexec are required." : (!DnsBlocker.enabled && DnsBlocker.profiles === 0 ? "No saved Wi-Fi or wired NetworkManager connections were found." : ""))
+            disabledReason: !DnsBlocker.loaded ? "Checking DNS filtering support." : (!DnsBlocker.enabled && !DnsBlocker.available ? DnsBlocker.reason || "NetworkManager, pkexec and dnsmasq are required." : (!DnsBlocker.enabled && DnsBlocker.profiles === 0 ? "No saved Wi-Fi or wired NetworkManager connections were found." : ""))
 
             M3Button {
                 variant: DnsBlocker.enabled ? "tonal" : "filled"
@@ -90,9 +90,9 @@ Column {
                 enabled: DnsBlocker.loaded && !DnsBlocker.busy && (DnsBlocker.enabled || (DnsBlocker.available && DnsBlocker.profiles > 0))
                 onClicked: {
                     if (DnsBlocker.enabled)
-                        Prefs.askConfirm("Turn off DNS filtering?", "Lucid restores the DNS settings saved for these connections and removes its YouTube entries from /etc/hosts.", "Turn off", "dns-blocker-off");
+                        Prefs.askConfirm("Turn off DNS filtering?", "Lucid restores the DNS settings saved for these connections and removes its NetworkManager DNS rules. NetworkManager will restart, briefly interrupting the connection.", "Turn off", "dns-blocker-off");
                     else
-                        Prefs.askConfirm("Turn on DNS filtering?", "This changes the DNS servers on saved Wi-Fi and wired connections and adds YouTube domains to /etc/hosts. Administrator authorization is required. DNS-over-HTTPS and VPNs can bypass the filter.", "Turn on", "dns-blocker-on");
+                        Prefs.askConfirm("Turn on DNS filtering?", "This changes DNS on saved Wi-Fi and wired connections and restarts NetworkManager, briefly interrupting the connection. Administrator authorization is required. DNS-over-HTTPS and VPNs can bypass the filter.", "Turn on", "dns-blocker-on");
                 }
             }
         }

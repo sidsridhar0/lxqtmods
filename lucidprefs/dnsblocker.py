@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage Lucid's opt-in DNS and YouTube host filtering."""
+"""Manage Lucid's opt-in NetworkManager dnsmasq filter."""
 
 import ipaddress
 import json
@@ -14,19 +14,25 @@ import tempfile
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
 STATE_PATH = STATE_HOME / "lucid/dns-blocker.json"
 HOSTS_PATH = Path("/etc/hosts")
-BEGIN = "# BEGIN LUCID DNS BLOCKER"
-END = "# END LUCID DNS BLOCKER"
+NM_CONFIG_PATH = Path("/etc/NetworkManager/conf.d/zzzz-lucid-dns.conf")
+DNSMASQ_CONFIG_PATH = Path("/etc/NetworkManager/dnsmasq.d/zzzz-lucid-youtube.conf")
+NM_CONFIG = "[main]\ndns=dnsmasq\n"
+LEGACY_DNSMASQ_CONFIG = "\n".join(
+    f"address=/{domain}/0.0.0.0\naddress=/{domain}/::"
+    for domain in (
+        "youtube.com", "youtu.be", "youtube-nocookie.com",
+        "youtubei.googleapis.com", "youtube.googleapis.com",
+        "youtubeembeddedplayer.googleapis.com", "ytimg.com", "googlevideo.com",
+    )
+) + "\n"
+DNSMASQ_CONFIG = (
+    "server=/#/94.140.14.15\n"
+    "server=/#/94.140.15.16\n"
+    + LEGACY_DNSMASQ_CONFIG
+)
 DNS4 = "94.140.14.15,94.140.15.16"
 DNS6 = "2a10:50c0::bad1:ff,2a10:50c0::bad2:ff"
-DOMAINS = (
-    "youtube.com www.youtube.com m.youtube.com music.youtube.com "
-    "youtu.be www.youtu.be youtube-nocookie.com www.youtube-nocookie.com "
-    "youtubei.googleapis.com youtube.googleapis.com "
-    "youtubeembeddedplayer.googleapis.com ytimg.com i.ytimg.com s.ytimg.com "
-    "googlevideo.com"
-)
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
-DEVICE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
 class BlockerError(Exception):
@@ -118,7 +124,7 @@ def read_state():
     except (OSError, json.JSONDecodeError) as exc:
         raise BlockerError(f"Could not read the saved DNS settings: {exc}") from exc
 
-    if not isinstance(state, dict) or state.get("version") != 1 or not isinstance(state.get("profiles"), list):
+    if not isinstance(state, dict) or state.get("version") not in (1, 2) or not isinstance(state.get("profiles"), list):
         raise BlockerError("The saved DNS settings are not valid; refusing to change system settings.")
     if not state["profiles"]:
         raise BlockerError("The saved DNS settings contain no connections to restore.")
@@ -154,21 +160,47 @@ def hosts_content():
         raise BlockerError(f"Could not read /etc/hosts: {exc}") from exc
 
 
-def hosts_block():
-    return (
-        f"{BEGIN}\n"
-        f"0.0.0.0 {DOMAINS}\n"
-        f":: {DOMAINS}\n"
-        f"{END}\n"
-    )
+def owned_config(path, expected):
+    try:
+        if path.is_symlink():
+            raise BlockerError(f"{path} is a symlink; refusing to replace it.")
+        if not path.exists():
+            return False
+        if not path.is_file() or path.read_text(encoding="utf-8") != expected:
+            raise BlockerError(f"{path} has changed since Lucid enabled filtering; refusing to overwrite it.")
+        return True
+    except OSError as exc:
+        raise BlockerError(f"Could not inspect {path}: {exc}") from exc
 
 
-def check_markers(text):
-    if text.count(BEGIN) != text.count(END):
-        raise BlockerError("/etc/hosts has an incomplete Lucid DNS blocker section.")
-    if text.count(BEGIN) > 1:
-        raise BlockerError("/etc/hosts has duplicate Lucid DNS blocker sections.")
-    return text.count(BEGIN) == 1
+def dnsmasq_config_version():
+    try:
+        if DNSMASQ_CONFIG_PATH.is_symlink():
+            raise BlockerError(f"{DNSMASQ_CONFIG_PATH} is a symlink; refusing to replace it.")
+        if not DNSMASQ_CONFIG_PATH.exists():
+            return ""
+        if not DNSMASQ_CONFIG_PATH.is_file():
+            raise BlockerError(f"{DNSMASQ_CONFIG_PATH} is not a regular file.")
+        current = DNSMASQ_CONFIG_PATH.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise BlockerError(f"Could not inspect {DNSMASQ_CONFIG_PATH}: {exc}") from exc
+    if current == DNSMASQ_CONFIG:
+        return "current"
+    if current == LEGACY_DNSMASQ_CONFIG:
+        return "legacy"
+    raise BlockerError(f"{DNSMASQ_CONFIG_PATH} has changed since Lucid enabled filtering; refusing to overwrite it.")
+
+
+def write_root_file(path, contents):
+    command(["/usr/bin/tee", "--", str(path)], input_text=contents, elevated=True)
+
+
+def remove_root_file(path):
+    command(["/usr/bin/rm", "--", str(path)], elevated=True)
+
+
+def restart_network_manager():
+    command(["/usr/bin/systemctl", "restart", "NetworkManager.service"], elevated=True)
 
 
 def set_profile(profile, *, restore):
@@ -194,44 +226,32 @@ def set_profile(profile, *, restore):
     ], elevated=True)
 
 
-def refresh_active(profile_list):
-    warnings = []
-    for profile in profile_list:
-        device = profile.get("device", "")
-        if not device:
-            continue
-        if not DEVICE_RE.fullmatch(device) or device.startswith("-"):
-            warnings.append("Could not refresh DNS on the current network; reconnect to apply the filter.")
-            break
-        try:
-            command(["/usr/bin/nmcli", "device", "reapply", device], elevated=True)
-        except BlockerError:
-            warnings.append("Reconnect to refresh DNS on the current network.")
-            break
-    return warnings
-
-
 def enable():
     if read_state() is not None:
         raise BlockerError("The DNS blocker is already enabled or needs recovery; turn it off first.")
-    current_hosts = hosts_content()
-    if check_markers(current_hosts):
-        raise BlockerError("/etc/hosts already has a Lucid DNS blocker section, but no backup was found.")
+    if not Path("/usr/bin/dnsmasq").is_file():
+        raise BlockerError("YouTube blocking needs dnsmasq. Install it with 'sudo pacman -S dnsmasq', then try again.")
+    owned_config(NM_CONFIG_PATH, NM_CONFIG)
+    owned_config(DNSMASQ_CONFIG_PATH, DNSMASQ_CONFIG)
     saved_profiles = profiles()
     if not saved_profiles:
         raise BlockerError("No saved Wi-Fi or wired NetworkManager connections were found.")
 
-    state = {"version": 1, "phase": "applying", "profiles": saved_profiles}
+    state = {"version": 2, "phase": "applying", "profiles": saved_profiles}
     save_state(state)
     changed = []
+    wrote_nm_config = False
+    wrote_dnsmasq_config = False
     try:
+        command(["/usr/bin/install", "-d", "-m", "755", str(DNSMASQ_CONFIG_PATH.parent)], elevated=True)
+        write_root_file(NM_CONFIG_PATH, NM_CONFIG)
+        wrote_nm_config = True
+        write_root_file(DNSMASQ_CONFIG_PATH, DNSMASQ_CONFIG)
+        wrote_dnsmasq_config = True
         for profile in saved_profiles:
             set_profile(profile, restore=False)
             changed.append(profile)
-        block = hosts_block()
-        if not current_hosts.endswith("\n"):
-            block = "\n" + block
-        command(["/usr/bin/tee", "--append", str(HOSTS_PATH)], input_text=block, elevated=True)
+        restart_network_manager()
         state["phase"] = "active"
         save_state(state)
     except BlockerError as exc:
@@ -241,13 +261,20 @@ def enable():
                 set_profile(profile, restore=True)
             except BlockerError as rollback_exc:
                 rollback_errors.append(str(rollback_exc))
-        if check_markers(hosts_content()):
+        config_changed = wrote_dnsmasq_config or wrote_nm_config
+        for path, contents, was_written in (
+            (DNSMASQ_CONFIG_PATH, DNSMASQ_CONFIG, wrote_dnsmasq_config),
+            (NM_CONFIG_PATH, NM_CONFIG, wrote_nm_config),
+        ):
             try:
-                command([
-                    "/usr/bin/sed", "-i",
-                    r"/^# BEGIN LUCID DNS BLOCKER$/,/^# END LUCID DNS BLOCKER$/d",
-                    str(HOSTS_PATH),
-                ], elevated=True)
+                if was_written or owned_config(path, contents):
+                    config_changed = True
+                    remove_root_file(path)
+            except BlockerError as rollback_exc:
+                rollback_errors.append(str(rollback_exc))
+        if config_changed:
+            try:
+                restart_network_manager()
             except BlockerError as rollback_exc:
                 rollback_errors.append(str(rollback_exc))
         if rollback_errors:
@@ -256,11 +283,10 @@ def enable():
             raise BlockerError(f"{exc} Rollback was incomplete: {'; '.join(rollback_errors)}") from exc
         STATE_PATH.unlink(missing_ok=True)
         raise
-    warnings = refresh_active(saved_profiles)
     return {
         "enabled": True,
         "profiles": len(saved_profiles),
-        "warning": " ".join(warnings),
+        "warning": "NetworkManager was restarted; if this connection did not recover, reconnect to your network.",
     }
 
 
@@ -268,6 +294,9 @@ def disable():
     state = read_state()
     if state is None:
         raise BlockerError("No saved DNS backup was found; nothing can be restored.")
+    if state.get("version") == 2:
+        owned_config(NM_CONFIG_PATH, NM_CONFIG)
+        dnsmasq_config_version()
     available = {
         profile["uuid"]: profile for profile in profiles()
     }
@@ -287,36 +316,92 @@ def disable():
         save_state(state)
         raise BlockerError("Some saved connections could not be restored: " + "; ".join(errors))
 
-    current_hosts = hosts_content()
-    if check_markers(current_hosts):
+    config_removed = []
+    if state.get("version") == 2:
+        try:
+            for path, contents in (
+                (NM_CONFIG_PATH, NM_CONFIG),
+            ):
+                if owned_config(path, contents):
+                    remove_root_file(path)
+                    config_removed.append((path, contents))
+            dnsmasq_version = dnsmasq_config_version()
+            if dnsmasq_version:
+                remove_root_file(DNSMASQ_CONFIG_PATH)
+                config_removed.append((DNSMASQ_CONFIG_PATH, DNSMASQ_CONFIG if dnsmasq_version == "current" else LEGACY_DNSMASQ_CONFIG))
+            restart_network_manager()
+        except BlockerError as exc:
+            rollback_errors = []
+            for path, contents in config_removed:
+                try:
+                    write_root_file(path, contents)
+                except BlockerError as rollback_exc:
+                    rollback_errors.append(str(rollback_exc))
+            for saved in state["profiles"]:
+                if saved["uuid"] in available:
+                    try:
+                        set_profile(saved, restore=False)
+                    except BlockerError as rollback_exc:
+                        rollback_errors.append(str(rollback_exc))
+            if config_removed:
+                try:
+                    restart_network_manager()
+                except BlockerError as rollback_exc:
+                    rollback_errors.append(str(rollback_exc))
+            state["phase"] = "active" if not rollback_errors else "partial"
+            save_state(state)
+            detail = f"Could not turn off DNS filtering: {exc}"
+            if rollback_errors:
+                detail += " Recovery was incomplete: " + "; ".join(rollback_errors)
+            raise BlockerError(detail) from exc
+
+    remove_legacy_hosts_block()
+    STATE_PATH.unlink(missing_ok=True)
+    return {
+        "enabled": False,
+        "profiles": len(restored),
+        "warning": "NetworkManager was restarted; if this connection did not recover, reconnect to your network.",
+    }
+
+
+def remove_legacy_hosts_block():
+    content = hosts_content()
+    begin = "# BEGIN LUCID DNS BLOCKER"
+    end = "# END LUCID DNS BLOCKER"
+    if content.count(begin) != content.count(end):
+        raise BlockerError("/etc/hosts has an incomplete old Lucid DNS blocker section; remove it manually before turning off.")
+    if content.count(begin) > 1:
+        raise BlockerError("/etc/hosts has duplicate old Lucid DNS blocker sections; remove them manually before turning off.")
+    if content.count(begin) == 1:
         command([
             "/usr/bin/sed", "-i",
             r"/^# BEGIN LUCID DNS BLOCKER$/,/^# END LUCID DNS BLOCKER$/d",
             str(HOSTS_PATH),
         ], elevated=True)
-    warnings = refresh_active(restored)
-    STATE_PATH.unlink(missing_ok=True)
-    return {
-        "enabled": False,
-        "profiles": len(restored),
-        "warning": " ".join(warnings),
-    }
 
 
 def status():
     state = read_state()
-    current_hosts = hosts_content()
-    has_block = check_markers(current_hosts)
     available = Path("/usr/bin/nmcli").is_file() and Path("/usr/bin/pkexec").is_file()
+    available = available and Path("/usr/bin/dnsmasq").is_file()
     profile_count = len(state["profiles"]) if state else (len(profiles()) if Path("/usr/bin/nmcli").is_file() else 0)
     warning = ""
-    if state and not has_block:
-        warning = "DNS settings are backed up, but the YouTube hosts section is missing. Turn the filter off to restore DNS."
+    if state and state.get("version") == 2:
+        if not owned_config(NM_CONFIG_PATH, NM_CONFIG):
+            warning = "The DNS filter configuration is missing. Turn the filter off to restore DNS, then turn it on again."
+        else:
+            dnsmasq_version = dnsmasq_config_version()
+            if dnsmasq_version == "legacy":
+                warning = "Adult-site filtering is not active with this older DNS configuration. Turn the filter off, then on again to update it."
+            elif not dnsmasq_version:
+                warning = "The DNS filter configuration is missing. Turn the filter off to restore DNS, then turn it on again."
+    reason = "" if available else "Install NetworkManager, pkexec and dnsmasq to enable DNS filtering."
     return {
         "enabled": state is not None,
         "profiles": profile_count,
         "available": available,
         "warning": warning,
+        "reason": reason,
     }
 
 
@@ -337,7 +422,11 @@ def main():
                     result.update({
                         "enabled": state is not None,
                         "profiles": len(state["profiles"]) if state else 0,
-                        "available": Path("/usr/bin/nmcli").is_file() and Path("/usr/bin/pkexec").is_file(),
+                        "available": (
+                            Path("/usr/bin/nmcli").is_file()
+                            and Path("/usr/bin/pkexec").is_file()
+                            and Path("/usr/bin/dnsmasq").is_file()
+                        ),
                     })
                 except BlockerError:
                     pass

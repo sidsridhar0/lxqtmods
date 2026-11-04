@@ -16,6 +16,7 @@ Singleton {
     property int profiles: 0
     property string warning: ""
     property string error: ""
+    property string reason: ""
     property string action: ""
     property string output: ""
 
@@ -72,6 +73,7 @@ Singleton {
                     root.loaded = true;
                     root.profiles = Number(result.profiles) || 0;
                     root.warning = result.warning || "";
+                    root.reason = result.reason || "";
                 }
             }
             if (result && result.error) {
@@ -81,6 +83,8 @@ Singleton {
                     root.available = result.available === true;
                 if (result.profiles !== undefined)
                     root.profiles = Number(result.profiles) || 0;
+                if (result.reason !== undefined)
+                    root.reason = result.reason || "";
                 root.loaded = true;
             }
             if (code !== 0 && root.error === "")

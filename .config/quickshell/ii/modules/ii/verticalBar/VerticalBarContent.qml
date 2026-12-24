@@ -58,10 +58,6 @@ Item { // Bar content region
         onScrollDown: Brightness.decreaseBrightness()
         onScrollUp: Brightness.increaseBrightness()
         onMovedAway: GlobalStates.osdBrightnessOpen = false
-        onPressed: event => {
-            if (event.button === Qt.LeftButton)
-                GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen;
-        }
 
         ColumnLayout { // Content
             id: topSectionColumnLayout
@@ -79,12 +75,43 @@ Item { // Bar content region
                 Layout.topMargin: 4
                 spacing: 4
 
+                RippleButton {
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 38
+                    implicitHeight: 38
+                    buttonRadius: Appearance.rounding.normal
+                    colBackgroundHover: Appearance.colors.colLayer1Hover
+                    colRipple: Appearance.colors.colLayer1Active
+                    colBackground: ColorUtils.transparentize(Appearance.colors.colLayer1Hover, 1)
+                    onClicked: GlobalStates.overviewOpen = !GlobalStates.overviewOpen
+
+                    contentItem: MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "apps"
+                        iconSize: 24
+                        color: Appearance.colors.colOnLayer0
+                    }
+                }
+
                 Repeater {
-                    model: ["zen", "code-oss", "spotify", "kitty"]
+                    model: [
+                        { desktopId: "zen", icon: "zen-browser" },
+                        { desktopId: "code-oss", icon: "com.visualstudio.code.oss" },
+                        { desktopId: "spotify-launcher", icon: "spotify-launcher" },
+                        { desktopId: "kitty", icon: "kitty" }
+                    ]
 
                     RippleButton {
-                        required property string modelData
-                        property var desktopEntry: DesktopEntries.heuristicLookup(modelData)
+                        id: appButton
+                        required property var modelData
+                        property var desktopEntry: DesktopEntries.byId(modelData.desktopId)
+
+                        Connections {
+                            target: DesktopEntries
+                            function onApplicationsChanged() {
+                                appButton.desktopEntry = DesktopEntries.byId(appButton.modelData.desktopId)
+                            }
+                        }
 
                         Layout.alignment: Qt.AlignHCenter
                         implicitWidth: 38
@@ -94,11 +121,11 @@ Item { // Bar content region
                         colRipple: Appearance.colors.colLayer1Active
                         colBackground: ColorUtils.transparentize(Appearance.colors.colLayer1Hover, 1)
 
-                        onPressed: desktopEntry?.execute()
+                        onClicked: desktopEntry?.execute()
 
                         contentItem: IconImage {
                             anchors.centerIn: parent
-                            source: Quickshell.iconPath(AppSearch.guessIcon(modelData), "image-missing")
+                            source: Quickshell.iconPath(modelData.icon, "image-missing")
                             implicitSize: 24
                         }
                     }

@@ -8,18 +8,18 @@
             "name": "Zen Browser"
         },
         {
-            "appId": "codium",
-            "appKey": "vscodium",
-            "command": "/usr/bin/codium",
-            "iconName": "vscodium",
-            "name": "VSCodium"
+            "appId": "code-oss",
+            "appKey": "code-oss",
+            "command": "code-oss",
+            "iconName": "com.visualstudio.code.oss",
+            "name": "Code - OSS"
         },
         {
-            "appId": "spotify",
-            "appKey": "spotify",
-            "command": "spotify",
-            "iconName": "spotify-client",
-            "name": "Spotify"
+            "appId": "spotify-launcher",
+            "appKey": "spotify-launcher",
+            "command": "spotify-launcher",
+            "iconName": "spotify-launcher",
+            "name": "Spotify (Launcher)"
         },
         {
             "appId": "vesktop",

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Widgets
@@ -94,22 +95,19 @@ Item { // Bar content region
                 }
 
                 Repeater {
-                    model: [
-                        { desktopId: "zen", icon: "zen-browser" },
-                        { desktopId: "code-oss", icon: "com.visualstudio.code.oss" },
-                        { desktopId: "spotify-launcher", icon: "spotify-launcher" },
-                        { desktopId: "kitty", icon: "kitty" }
-                    ]
+                    model: TaskbarApps.apps.filter(app => app.appId !== "SEPARATOR")
 
                     RippleButton {
                         id: appButton
                         required property var modelData
-                        property var desktopEntry: DesktopEntries.byId(modelData.desktopId)
+                        property var desktopEntry: DesktopEntries.heuristicLookup(modelData.appId)
+                        readonly property bool hasWindows: modelData.toplevels.length > 0
+                        readonly property bool active: modelData.toplevels.some(window => window.activated)
 
                         Connections {
                             target: DesktopEntries
                             function onApplicationsChanged() {
-                                appButton.desktopEntry = DesktopEntries.byId(appButton.modelData.desktopId)
+                                appButton.desktopEntry = DesktopEntries.heuristicLookup(appButton.modelData.appId)
                             }
                         }
 
@@ -121,12 +119,54 @@ Item { // Bar content region
                         colRipple: Appearance.colors.colLayer1Active
                         colBackground: ColorUtils.transparentize(Appearance.colors.colLayer1Hover, 1)
 
-                        onClicked: desktopEntry?.execute()
+                        onClicked: {
+                            const windows = modelData.toplevels;
+                            if (windows.length > 0) {
+                                const activeWindow = windows.find(window => window.activated);
+                                (activeWindow ?? windows[0]).activate();
+                            } else {
+                                desktopEntry?.execute();
+                            }
+                        }
+                        altAction: () => appContextMenu.popup()
 
-                        contentItem: IconImage {
-                            anchors.centerIn: parent
-                            source: Quickshell.iconPath(modelData.icon, "image-missing")
-                            implicitSize: 24
+                        contentItem: Item {
+                            IconImage {
+                                anchors.centerIn: parent
+                                source: Quickshell.iconPath(AppSearch.guessIcon(appButton.modelData.appId), "image-missing")
+                                implicitSize: 24
+                            }
+
+                            Rectangle {
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 5
+                                width: 7
+                                height: 7
+                                radius: width / 2
+                                visible: appButton.hasWindows
+                                color: appButton.active ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer0
+                                border.width: 1
+                                border.color: Appearance.colors.colLayer0
+                            }
+                        }
+
+                        Menu {
+                            id: appContextMenu
+
+                            MenuItem {
+                                text: Translation.tr(appButton.modelData.toplevels.length > 1 ? "Close all windows" : "Close window")
+                                enabled: appButton.hasWindows
+                                onTriggered: {
+                                    for (const window of appButton.modelData.toplevels)
+                                        window.close();
+                                }
+                            }
+
+                            MenuItem {
+                                text: Translation.tr(appButton.modelData.pinned ? "Unpin from sidebar" : "Pin to sidebar")
+                                onTriggered: TaskbarApps.togglePin(appButton.modelData.appId)
+                            }
                         }
                     }
                 }
@@ -226,11 +266,6 @@ Item { // Bar content region
         onScrollDown: Audio.decrementVolume();
         onScrollUp: Audio.incrementVolume();
         onMovedAway: GlobalStates.osdVolumeOpen = false;
-        onPressed: event => {
-            if (event.button === Qt.LeftButton) {
-                GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen;
-            }
-        }
 
         ColumnLayout {
             id: bottomSectionColumnLayout
@@ -266,7 +301,7 @@ Item { // Bar content region
                 colBackgroundToggled: Appearance.colors.colSecondaryContainer
                 colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover
                 colRippleToggled: Appearance.colors.colSecondaryContainerActive
-                toggled: GlobalStates.sidebarRightOpen
+                toggled: GlobalStates.sidebarLeftOpen
                 property color colText: toggled ? Appearance.m3colors.m3onSecondaryContainer : Appearance.colors.colOnLayer0
 
                 Behavior on colText {
@@ -274,7 +309,7 @@ Item { // Bar content region
                 }
 
                 onPressed: {
-                    GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen;
+                    GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen;
                 }
 
                 ColumnLayout {

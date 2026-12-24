@@ -1,7 +1,7 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Widgets
 import Quickshell.Bluetooth
 import Quickshell.Services.UPower
@@ -17,6 +17,7 @@ Item { // Bar content region
 
     property var screen: root.QsWindow.window?.screen
     property var brightnessMonitor: Brightness.getMonitorForScreen(screen)
+    property var openAppMenu: null
 
     component HorizontalBarSeparator: Rectangle {
         Layout.leftMargin: Appearance.sizes.baseBarHeight / 3
@@ -128,7 +129,7 @@ Item { // Bar content region
                                 desktopEntry?.execute();
                             }
                         }
-                        altAction: () => appContextMenu.popup()
+                        altAction: () => root.openAppMenu = appButton
 
                         contentItem: Item {
                             IconImage {
@@ -152,21 +153,165 @@ Item { // Bar content region
                             }
                         }
 
-                        Menu {
-                            id: appContextMenu
+                        Loader {
+                            active: root.openAppMenu === appButton
+                            sourceComponent: PopupWindow {
+                            id: appContextPopup
+                            visible: true
+                            color: "transparent"
+                            implicitWidth: 256
+                            implicitHeight: menuLayout.implicitHeight + 20
 
-                            MenuItem {
-                                text: Translation.tr(appButton.modelData.toplevels.length > 1 ? "Close all windows" : "Close window")
-                                enabled: appButton.hasWindows
-                                onTriggered: {
-                                    for (const window of appButton.modelData.toplevels)
-                                        window.close();
+                            anchor {
+                                window: appButton.QsWindow.window
+                                item: appButton
+                                adjustment: PopupAdjustment.SlideX | PopupAdjustment.SlideY
+                                gravity: Edges.Right
+                                edges: Edges.Right
+                            }
+
+                            HyprlandFocusGrab {
+                                active: appContextPopup.visible
+                                windows: [appContextPopup]
+                                onCleared: {
+                                    if (root.openAppMenu === appButton)
+                                        root.openAppMenu = null;
                                 }
                             }
 
-                            MenuItem {
-                                text: Translation.tr(appButton.modelData.pinned ? "Unpin from sidebar" : "Pin to sidebar")
-                                onTriggered: TaskbarApps.togglePin(appButton.modelData.appId)
+                            StyledRectangularShadow {
+                                target: menuCard
+                            }
+
+                            Rectangle {
+                                id: menuCard
+                                anchors.fill: parent
+                                anchors.margins: 4
+                                color: Appearance.m3colors.m3surfaceContainer
+                                border.width: 1
+                                border.color: Appearance.colors.colLayer0Border
+                                radius: Appearance.rounding.large
+
+                                ColumnLayout {
+                                    id: menuLayout
+                                    anchors.fill: parent
+                                    anchors.margins: 8
+                                    spacing: 4
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: 4
+                                        Layout.rightMargin: 4
+                                        Layout.topMargin: 2
+                                        Layout.bottomMargin: 4
+                                        spacing: 10
+
+                                        IconImage {
+                                            source: Quickshell.iconPath(AppSearch.guessIcon(appButton.modelData.appId), "image-missing")
+                                            implicitSize: 24
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 2
+
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                text: appButton.desktopEntry?.name ?? appButton.modelData.appId
+                                                font.pixelSize: Appearance.font.pixelSize.normal
+                                                font.weight: Font.DemiBold
+                                                wrapMode: Text.Wrap
+                                            }
+
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                text: appButton.hasWindows ? Translation.tr("Running") : Translation.tr("Not running")
+                                                color: Appearance.colors.colSubtext
+                                                font.pixelSize: Appearance.font.pixelSize.small
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: 4
+                                        Layout.rightMargin: 4
+                                        implicitHeight: 1
+                                        color: Appearance.colors.colOutlineVariant
+                                    }
+
+                                    RippleButton {
+                                        id: closeAppAction
+                                        visible: appButton.hasWindows
+                                        Layout.fillWidth: true
+                                        implicitHeight: 40
+                                        buttonRadius: Appearance.rounding.normal
+                                        colBackground: ColorUtils.transparentize(Appearance.colors.colLayer1Hover, 1)
+                                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                                        colRipple: Appearance.colors.colLayer1Active
+                                        onClicked: {
+                                            root.openAppMenu = null;
+                                            for (const window of appButton.modelData.toplevels)
+                                                window.close();
+                                        }
+
+                                        contentItem: RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            spacing: 10
+
+                                            MaterialSymbol {
+                                                text: "close"
+                                                iconSize: 20
+                                                color: Appearance.m3colors.m3onSurface
+                                            }
+
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                text: Translation.tr(appButton.modelData.toplevels.length > 1 ? "Close all windows" : "Close window")
+                                                font.pixelSize: Appearance.font.pixelSize.normal
+                                                color: Appearance.m3colors.m3onSurface
+                                                wrapMode: Text.NoWrap
+                                            }
+                                        }
+                                    }
+
+                                    RippleButton {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 40
+                                        buttonRadius: Appearance.rounding.normal
+                                        colBackground: ColorUtils.transparentize(Appearance.colors.colLayer1Hover, 1)
+                                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                                        colRipple: Appearance.colors.colLayer1Active
+                                        onClicked: {
+                                            root.openAppMenu = null;
+                                            TaskbarApps.togglePin(appButton.modelData.appId);
+                                        }
+
+                                        contentItem: RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            spacing: 10
+
+                                            MaterialSymbol {
+                                                text: "push_pin"
+                                                iconSize: 20
+                                                color: Appearance.m3colors.m3onSurface
+                                            }
+
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                text: Translation.tr(appButton.modelData.pinned ? "Unpin from sidebar" : "Pin to sidebar")
+                                                font.pixelSize: Appearance.font.pixelSize.normal
+                                                color: Appearance.m3colors.m3onSurface
+                                                wrapMode: Text.NoWrap
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             }
                         }
                     }

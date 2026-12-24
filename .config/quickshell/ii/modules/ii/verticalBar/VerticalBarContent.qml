@@ -112,7 +112,7 @@ Item { // Bar content region
                         }
 
                         Layout.alignment: Qt.AlignHCenter
-                        implicitWidth: 38
+                        implicitWidth: 46
                         implicitHeight: 38
                         buttonRadius: Appearance.rounding.normal
                         colBackgroundHover: Appearance.colors.colLayer1Hover
@@ -132,20 +132,21 @@ Item { // Bar content region
 
                         contentItem: Item {
                             IconImage {
+                                id: appIcon
                                 anchors.centerIn: parent
                                 source: Quickshell.iconPath(AppSearch.guessIcon(appButton.modelData.appId), "image-missing")
                                 implicitSize: 24
                             }
 
                             Rectangle {
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                anchors.margins: 5
+                                anchors.left: appIcon.right
+                                anchors.leftMargin: 3
+                                anchors.verticalCenter: appIcon.verticalCenter
                                 width: 7
                                 height: 7
                                 radius: width / 2
                                 visible: appButton.hasWindows
-                                color: appButton.active ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer0
+                                color: Appearance.colors.colPrimary
                                 border.width: 1
                                 border.color: Appearance.colors.colLayer0
                             }

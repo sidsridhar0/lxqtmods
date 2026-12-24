@@ -241,6 +241,46 @@ Item { // Bar content region
                                     }
 
                                     RippleButton {
+                                        visible: appButton.hasWindows && appButton.desktopEntry !== null
+                                        Layout.fillWidth: true
+                                        implicitHeight: 40
+                                        buttonRadius: Appearance.rounding.normal
+                                        colBackground: ColorUtils.transparentize(Appearance.colors.colLayer1Hover, 1)
+                                        colBackgroundHover: Appearance.colors.colLayer1Hover
+                                        colRipple: Appearance.colors.colLayer1Active
+                                        onClicked: {
+                                            root.openAppMenu = null;
+                                            const actions = appButton.desktopEntry?.actions ?? [];
+                                            const newWindowAction = actions.find(action => String(action.name).toLowerCase() === "new window");
+                                            if (newWindowAction)
+                                                newWindowAction.execute();
+                                            else
+                                                appButton.desktopEntry?.execute();
+                                        }
+
+                                        contentItem: RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            spacing: 10
+
+                                            MaterialSymbol {
+                                                text: "add"
+                                                iconSize: 20
+                                                color: Appearance.m3colors.m3onSurface
+                                            }
+
+                                            StyledText {
+                                                Layout.fillWidth: true
+                                                text: Translation.tr("Open another window")
+                                                font.pixelSize: Appearance.font.pixelSize.normal
+                                                color: Appearance.m3colors.m3onSurface
+                                                wrapMode: Text.NoWrap
+                                            }
+                                        }
+                                    }
+
+                                    RippleButton {
                                         id: closeAppAction
                                         visible: appButton.hasWindows
                                         Layout.fillWidth: true

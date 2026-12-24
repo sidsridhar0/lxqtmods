@@ -67,6 +67,6 @@ dwindle = {
 },
 
   animations = {
-    enabled = true,
+    enabled = false,
   },
 })

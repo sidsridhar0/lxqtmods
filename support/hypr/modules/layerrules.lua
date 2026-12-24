@@ -1,4 +1,4 @@
-hl.layer_rule({ match = { namespace = "logout_dialog" }, blur = true })
+hl.layer_rule({ match = { namespace = "logout_dialog" }, blur = false })
 hl.layer_rule({ match = { namespace = "rofi" }, dim_around = true })
 hl.layer_rule({ match = { namespace = "rofi" }, animation = "popin" })
 -- The shell's glass surfaces blur through ext-background-effect-v1, and

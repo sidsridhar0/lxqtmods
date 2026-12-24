@@ -30,7 +30,7 @@ fi
 
 # the one colour the "colour" theme is built from
 THEME_COLOUR="${LUCID_THEME_COLOUR:-$(lucid_pref themeColour)}"
-[[ "$THEME_COLOUR" =~ ^#[0-9a-fA-F]{6}$ ]] || THEME_COLOUR="#6750a4"
+[[ "$THEME_COLOUR" =~ ^#[0-9a-fA-F]{6}$ ]] || THEME_COLOUR="#ff8c24"
 
 # which of an image's dominant colours (0 the most dominant, up to 3) to start
 # from: the one Settings picked, for the image it was picked on. any other

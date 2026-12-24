@@ -53,8 +53,8 @@ if hl.plugin.hyprbars then
       hyprbars = {
         enabled = true,
         bar_height = 34,
-        bar_color = "rgb(292b33)",
-        col = { text = "rgb(f2f2f5)" },
+        bar_color = "rgb(281d16)",
+        col = { text = "rgb(f3dfd3)" },
         bar_text_size = 12,
         bar_text_weight = "medium",
         bar_text_font = "Google Sans",
@@ -67,22 +67,22 @@ if hl.plugin.hyprbars then
   })
 
   hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(e35b69)",
-    fg_color = "rgb(ffffff)",
+    bg_color = "rgb(ffb4ab)",
+    fg_color = "rgb(690005)",
     size = 18,
     icon = "×",
     action = [[hyprctl dispatch 'hl.dsp.window.close()']],
   })
   hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(6578c8)",
-    fg_color = "rgb(ffffff)",
+    bg_color = "rgb(7ad0ff)",
+    fg_color = "rgb(003549)",
     size = 18,
     icon = "□",
     action = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
   })
   hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(646b78)",
-    fg_color = "rgb(ffffff)",
+    bg_color = "rgb(fbb888)",
+    fg_color = "rgb(4e2602)",
     size = 18,
     icon = "−",
     action = [[hyprctl eval 'LucidSpecials.minimize()']],

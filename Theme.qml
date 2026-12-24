@@ -6,7 +6,7 @@ pragma Singleton
 Singleton {
     id: root
 
-    property string themeName: "matugen"
+    property string themeName: "summer"
     // false until the palette file has actually been parsed; every colour below
     // is a fallback until then
     property bool paletteLoaded: false
@@ -702,7 +702,7 @@ Singleton {
         path: Quickshell.env("HOME") + "/.cache/current_theme"
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.themeName = text().trim() || "matugen"
+        onLoaded: root.themeName = text().trim() || "summer"
     }
 
     FileView {

@@ -52,18 +52,13 @@ hl.config({
     active_opacity   = 1.0,
     inactive_opacity = 1.0,
     shadow = {
-      enabled      = true,
+      enabled      = false,
       range        = 20,
       render_power = 3,
       color        = "rgba(00000099)",
     },
     blur = {
-      enabled        = true,
-      size           = 9,
-      passes         = 3,
-      vibrancy       = 0.1696,
-      noise          = 0.04,
-      ignore_opacity = true,
+      enabled        = false,
     },
   },
 

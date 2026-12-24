@@ -27,7 +27,7 @@ fi
 mkdir -p "$CACHE_DIR"
 printf '%s' "$MODE" > "$CACHE_DIR/current_mode"
 
-THEME="$(cat "$CACHE_DIR/current_theme" 2>/dev/null || echo matugen)"
+THEME="$(cat "$CACHE_DIR/current_theme" 2>/dev/null || echo summer)"
 WALLPAPER="$(cat "$CACHE_DIR/current_wallpaper" 2>/dev/null || true)"
 
 case "$THEME" in

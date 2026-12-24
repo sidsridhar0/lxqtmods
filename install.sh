@@ -601,12 +601,7 @@ setup_titlebar_plugin() {
         return 0
     fi
 
-    say "  hyprbars adds minimize, maximize and close buttons to every window"
-    ask "  Build it now against your Hyprland headers?" || {
-        say "  ${dim}skipped — later: $TITLEBAR_PLUGIN build && $TITLEBAR_PLUGIN load${r}"
-        return 0
-    }
-
+    say "  building hyprbars for minimize, maximize and close buttons on every window"
     "$TITLEBAR_PLUGIN" build || {
         warn "  titlebar plugin did not build — everything else is unaffected"
         return 0
@@ -1260,10 +1255,10 @@ TRAPWINCH() { zle && { zle reset-prompt; zle -R } }'    zsh
     fi
 
     # first-run palette, so the shell has colours before any wallpaper is set
-    [[ -f "$HOME/.cache/current_theme" ]] || printf 'matugen' > "$HOME/.cache/current_theme"
+    [[ -f "$HOME/.cache/current_theme" ]] || printf 'summer' > "$HOME/.cache/current_theme"
     if [[ ! -s "$HOME/.cache/quickshell/matugen.json" ]]; then
-        cp "$SRC/support/lucid/themes/nord/quickshell.json" "$HOME/.cache/quickshell/matugen.json"
-        say "  seeded a starter palette (nord) — pick a theme in Settings to change it"
+        cp "$SRC/support/lucid/themes/summer/quickshell.json" "$HOME/.cache/quickshell/matugen.json"
+        say "  seeded a starter palette (Summer) — pick a theme in Settings to change it"
     fi
 else
     step "Skipping the theming layer (--no-theming)"

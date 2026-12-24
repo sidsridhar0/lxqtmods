@@ -25,7 +25,7 @@ CURRENT_MODE_FILE="$CACHE_DIR/current_mode"
 LUCID_DIR="$HOME/.config/lucid"
 WALL_RULES_FILE="$LUCID_DIR/wallpaper-outputs.conf"
 
-CURRENT_THEME="$(cat "$CURRENT_THEME_FILE" 2>/dev/null || echo matugen)"
+CURRENT_THEME="$(cat "$CURRENT_THEME_FILE" 2>/dev/null || echo summer)"
 MODE="${2:-$(cat "$CURRENT_MODE_FILE" 2>/dev/null || echo dark)}"
 
 usage() {

@@ -91,8 +91,13 @@ load() {
 }
 
 ensure() {
-    [[ -f "$SO" ]] || return 0
     local want
+    if [[ ! -f "$SO" ]]; then
+        build || {
+            notify "Lucid: hyprbars could not be built for this Hyprland"
+            return 1
+        }
+    fi
     want=$(header_abi) || return 0
     if [[ ! -f "$STAMP" || "$(cat "$STAMP")" != "$want" ]]; then
         build || {

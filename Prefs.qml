@@ -390,7 +390,7 @@ Singleton {
     property alias matugenSourceIndex: s.matugenSourceIndex
     // the one colour the "colour" theme is built from
     property alias themeColour: s.themeColour
-    property string currentTheme: "matugen"
+    property string currentTheme: "summer"
     readonly property string wallpaperDir: root.wallpaperDirFor(root.currentTheme)
     // "dark" | "light". kept in ~/.cache/current_mode beside current_theme
     // because set-wallpaper.sh and apply-theme.sh have to agree on it too
@@ -773,7 +773,8 @@ Singleton {
     }
 
     readonly property var builtinThemes: [
-        { "id": "matugen", "name": "Matugen", "desc": "Colors generated from your wallpaper", "swatchBg": "#12171a", "swatchAccent": "#8ad0ee" }
+        { "id": "matugen", "name": "Matugen", "desc": "Colors generated from your wallpaper", "swatchBg": "#12171a", "swatchAccent": "#8ad0ee" },
+        { "id": "summer", "name": "Summer", "desc": "Warm charcoal, sunlit orange and clear-sky blue", "swatchBg": "#1b110b", "swatchAccent": "#ff8c24" }
     ]
     // themes imported from a scheme repo, read back from their meta.json
     property var userThemes: []
@@ -826,7 +827,7 @@ Singleton {
         "matugenContrast": 0,
         "matugenSourceImage": "",
         "matugenSourceIndex": 0,
-        "themeColour": "#6750a4",
+        "themeColour": "#ff8c24",
         "barEnabled": true,
         "barPopupMode": false,
         "barPopupGap": 10,
@@ -1367,7 +1368,7 @@ Singleton {
         blockLoading: true
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.currentTheme = text().trim() || "matugen"
+        onLoaded: root.currentTheme = text().trim() || "summer"
     }
 
     FileView {
@@ -1417,7 +1418,7 @@ Singleton {
             property real matugenContrast: 0
             property string matugenSourceImage: ""
             property int matugenSourceIndex: 0
-            property string themeColour: "#6750a4"
+            property string themeColour: "#ff8c24"
             property bool barEnabled: true
             property bool barPopupMode: false
             property int barPopupGap: 10

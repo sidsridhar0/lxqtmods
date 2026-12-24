@@ -15,11 +15,11 @@
             "name": "Code - OSS"
         },
         {
-            "appId": "spotify-launcher",
-            "appKey": "spotify-launcher",
+            "appId": "spotify",
+            "appKey": "spotify",
             "command": "spotify-launcher",
             "iconName": "spotify-launcher",
-            "name": "Spotify (Launcher)"
+            "name": "Spotify"
         },
         {
             "appId": "vesktop",

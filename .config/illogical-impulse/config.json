@@ -229,8 +229,8 @@
         "ignoredAppRegexes": [],
         "monochromeIcons": true,
         "pinnedApps": [
-            "code-oss",
             "zen",
+            "code-oss",
             "spotify",
             "kitty"
         ],
